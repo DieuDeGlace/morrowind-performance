@@ -671,6 +671,14 @@ namespace MWPhysics
         assert(simulations.empty());
         simulations.reserve(mActors.size() + mProjectiles.size());
         const MWBase::World* world = MWBase::Environment::get().getWorld();
+        // Processing levels for actors, as Oblivion has them. An actor at rest on the ground (no movement, no push)
+        // is not simulated: it stays where it stands. A moving actor far from the player is simulated every other
+        // frame that steps the simulation, twice as far each time, as distant actors need not collide every step.
+        const osg::Vec3f playerPosition = world->getPlayerConstPtr().getRefData().getPosition().asVec3();
+        // Only frames that step the simulation count: the others move nothing
+        if (willSimulate)
+            ++mSimulationFrame;
+        const bool processingLevels = Settings::physics().mActorProcessingLevels;
         for (const auto& [ref, physicActor] : mActors)
         {
             if (!physicActor->isActive())
@@ -679,6 +687,23 @@ namespace MWPhysics
             auto ptr = physicActor->getPtr();
             if (!ptr.getClass().isMobile(ptr))
                 continue;
+
+            unsigned rate = 1; // frames each simulation covers
+            if (processingLevels && ptr != world->getPlayerConstPtr() && physicActor->getOnGround()
+                && physicActor->getInertialForce() == osg::Vec3f())
+            {
+                if (physicActor->peekVelocity() == osg::Vec3f())
+                    continue; // at rest
+                const float distance2 = (physicActor->getSimulationPosition() - playerPosition).length2();
+                if (willSimulate && distance2 > sFullProcessingDistance * sFullProcessingDistance)
+                {
+                    // Spread over the frames by the actor, so that half of them run each frame
+                    const auto phase = static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(physicActor.get()) >> 4);
+                    if ((mSimulationFrame + phase) % sDistantSimulationRate != 0)
+                        continue;
+                    rate = sDistantSimulationRate;
+                }
+            }
 
             const MWWorld::CellStore& cell = *ptr.getCell();
             const auto& stats = ptr.getClass().getCreatureStats(ptr);
@@ -703,8 +728,9 @@ namespace MWPhysics
             const bool inert = stats.isDead()
                 || (!godmode && stats.getMagicEffects().getOrDefault(ESM::MagicEffect::Paralyze).getModifier() > 0);
 
-            simulations.emplace_back(ActorSimulation{
-                physicActor, ActorFrameData{ *physicActor, inert, waterCollision, slowFall, waterlevel, isPlayer } });
+            ActorFrameData frameData{ *physicActor, inert, waterCollision, slowFall, waterlevel, isPlayer };
+            frameData.mMovement *= static_cast<float>(rate); // covering the frames it was not simulated
+            simulations.emplace_back(ActorSimulation{ physicActor, std::move(frameData) });
 
             // if the simulation will run, a jump request will be fulfilled. Update mechanics accordingly.
             if (willSimulate)
@@ -921,10 +947,10 @@ namespace MWPhysics
         , mSwimLevel(waterlevel
               - (actor.getRenderingHalfExtents().z() * 2
                   * MWBase::Environment::get()
-                        .getESMStore()
-                        ->get<ESM::GameSetting>()
-                        .find("fSwimHeightScale")
-                        ->mValue.getFloat()))
+                      .getESMStore()
+                      ->get<ESM::GameSetting>()
+                      .find("fSwimHeightScale")
+                      ->mValue.getFloat()))
         , mSlowFall(slowFall)
         , mRotation()
         , mMovement(actor.velocity())

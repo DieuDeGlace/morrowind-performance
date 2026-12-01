@@ -317,6 +317,12 @@ namespace MWPhysics
 
         ActorMap mActors;
 
+        // Processing levels for actors (see prepareSimulation). Within this distance of the player (half a
+        // Morrowind cell), actors are simulated every frame; further away, every sDistantSimulationRate frames.
+        static constexpr float sFullProcessingDistance = 4096.f;
+        static constexpr unsigned sDistantSimulationRate = 2;
+        unsigned mSimulationFrame = 0;
+
         using ProjectileMap = std::map<int, std::shared_ptr<Projectile>>;
         ProjectileMap mProjectiles;
 
