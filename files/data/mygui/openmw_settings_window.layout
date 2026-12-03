@@ -604,6 +604,23 @@
                                 </Widget>
                             </Widget>
 
+                            <!-- Global Illumination (ambient bounce) -->
+                            <Widget type="HBox" align="Stretch">
+                                <UserString key="HStretch" value="true"/>
+                                <UserString key="VStretch" value="false"/>
+                                <Widget type="AutoSizedButton" skin="MW_Button">
+                                    <UserString key="SettingCategory" value="Shaders"/>
+                                    <UserString key="SettingName" value="global illumination"/>
+                                    <UserString key="SettingType" value="CheckButton"/>
+                                </Widget>
+                                <Widget type="AutoSizedTextBox" skin="SandText">
+                                    <Property key="Caption" value="#{OMWEngine:LightsGlobalIllumination}"/>
+                                    <UserString key="ToolTipType" value="Layout"/>
+                                    <UserString key="ToolTipLayout" value="TextToolTip"/>
+                                    <UserString key="Caption_Text" value="#{OMWEngine:LightsGlobalIlluminationTooltip}"/>
+                                </Widget>
+                            </Widget>
+
                             <!-- Force Per-Pixel Lighting -->
                             <Widget type="HBox" align="Stretch">
                                 <UserString key="HStretch" value="true"/>
