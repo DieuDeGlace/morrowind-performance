@@ -93,6 +93,9 @@ file(GLOB UNITTEST_SRC_FILES
     sceneutil/occlusionculling.cpp
     sceneutil/osgacontroller.cpp
     sceneutil/userdata.cpp
+    sceneutil/testglobalillumination.cpp
+    sceneutil/testclusteredlightshadows.cpp
+    sceneutil/testsoftshadowtuning.cpp
 
     bsa/testbsafile.cpp
     bsa/testcompressedbsafile.cpp
