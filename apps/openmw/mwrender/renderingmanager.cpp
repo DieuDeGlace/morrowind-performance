@@ -34,6 +34,7 @@
 
 #include <components/sceneutil/cullsafeboundsvisitor.hpp>
 #include <components/sceneutil/depth.hpp>
+#include <components/sceneutil/gisettings.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/occlusionculling.hpp>
 #include <components/sceneutil/material.hpp>
