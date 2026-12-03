@@ -12,6 +12,7 @@
 #include <components/sceneutil/util.hpp>
 #include <components/shader/shadermanager.hpp>
 
+#include "globalillumination.hpp"
 #include "memorybarrier.hpp"
 
 namespace
@@ -235,6 +236,9 @@ namespace SceneUtil
             stateset->addUniform(new osg::Uniform("sun.ambient", osg::Vec4f{}));
             stateset->addUniform(new osg::Uniform("sun.specular", osg::Vec4f{}));
 
+            if (GlobalIlluminationManager* globalIllumination = node->getGlobalIllumination())
+                globalIllumination->setUpStateSet(*stateset, frame);
+
             if (node->getClusteredLighting())
             {
                 stateset->addUniform(new osg::Uniform("clusterFar", clusterFar));
@@ -284,10 +288,27 @@ namespace SceneUtil
             // Don't use Camera::getViewMatrix, that one might be relative to another camera!
             const osg::RefMatrix* viewMatrix = cv->getCurrentRenderStage()->getInitialViewMatrix();
 
+            // Don't use Camera::getViewMatrix, that one might be relative to another camera!
             stateset->getUniform("sun.position")->set(sun->getPosition() * (*viewMatrix));
             stateset->getUniform("sun.diffuse")->set(sun->getDiffuse());
             stateset->getUniform("sun.ambient")->set(sun->getAmbient());
             stateset->getUniform("sun.specular")->set(sun->getSpecular());
+
+            // The bounce grid works in world space. It is refreshed here, where this frame's light
+            // list is complete, using the same sun the shaders receive this frame.
+            if (GlobalIlluminationManager* globalIllumination = node->getGlobalIllumination())
+            {
+                // Invert the view matrix for the eye's world position and to hand the shaders the
+                // camera-to-world transform; don't use Camera::getViewMatrix, which may be relative
+                // to another camera.
+                const osg::Matrixf inverseView = osg::Matrixf::inverse(*viewMatrix);
+                const osg::Vec3f eyePos = inverseView.getTrans();
+                const osg::Vec4f sunPosition = sun->getPosition();
+                const osg::Vec3f sunDirection = osg::Vec3f(sunPosition.x(), sunPosition.y(), sunPosition.z());
+                const osg::Vec3f safeSunDirection = sunDirection.length2() > 0.f ? sunDirection : osg::Vec3f(0.f, 0.f, -1.f);
+                globalIllumination->setInverseViewMatrix(frame, inverseView);
+                globalIllumination->update(frame, eyePos, safeSunDirection, sun->getDiffuse(), *node);
+            }
 
             if (node->getClusteredLighting())
             {
@@ -431,6 +452,13 @@ namespace SceneUtil
         defines["lightingMethodClustered"] = mClusteredLighting ? "1" : "0";
         defines["useGPUShader4"] = std::to_string(mClusteredLighting);
         defines["simpleLighting"] = "0";
+        defines["globalIllumination"] = mGlobalIllumination ? "1" : "0";
+        // The shaders can only size the probe array from a literal, so the count is a define rather
+        // than a uniform. It only changes when the feature is switched on, which recompiles shaders.
+        defines["giProbeCount"] = mGlobalIllumination ? std::to_string(mGlobalIllumination->getSettings().mGridSize.x()
+            * mGlobalIllumination->getSettings().mGridSize.y() * mGlobalIllumination->getSettings().mGridSize.z()
+            * 3)
+                                                     : "1";
 
         return defines;
     }
@@ -483,6 +511,31 @@ namespace SceneUtil
     void LightManager::initClustered()
     {
         mClusteredLighting = true;
+        mCullCallback->reset();
+    }
+
+    void LightManager::enableGlobalIllumination(const GISettings& settings)
+    {
+        if (mGlobalIllumination && (mGlobalIllumination->getSettings().mGridSize == settings.mGridSize
+                && mGlobalIllumination->getSettings().mProbesPerFrame == settings.mProbesPerFrame))
+        {
+            // Same lattice size, so the existing uniforms stay valid; just drop its stored light.
+            mGlobalIllumination->clear();
+        }
+        else
+        {
+            // The grid's uniform arrays are sized from the settings, so a changed size needs a new grid.
+            mGlobalIllumination = std::make_unique<GlobalIlluminationManager>(settings);
+        }
+        // Force the cull callback to rebuild its per-camera state sets with the new uniforms.
+        mCullCallback->reset();
+    }
+
+    void LightManager::disableGlobalIllumination()
+    {
+        if (!mGlobalIllumination)
+            return;
+        mGlobalIllumination = nullptr;
         mCullCallback->reset();
     }
 
