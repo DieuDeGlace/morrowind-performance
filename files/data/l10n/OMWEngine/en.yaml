@@ -148,6 +148,8 @@ LightsClusteredLightingTooltip:  |-
     Enables point light specular highlights on the water plane when the water shader is enabled.
 
     It is highly recommended to use this with per-pixel lighting enabled, as vertex lighting can cause light pop at screen edges.
+LightsGlobalIllumination: "Bounced Lighting"
+LightsGlobalIlluminationTooltip: "Adds an approximation of bounced light. A small grid of probes around the player collects the light arriving from the sun and nearby lights, and shadowed surfaces pick up that light.\n\nThis is a cheap single-bounce estimate rather than ray tracing, so it cannot tell that a wall blocks a light. A fixed number of probes refresh each frame, so the cost does not grow with the number of lights."
 LightsMaximumDistance: "Maximum Light Distance"
 LightsMaximumDistanceValue: "Maximum Light Distance ({value, number, :: group-off})"
 LightsMaximumDistanceTooltip: "Default: 8192\nMaximum distance at which lights will appear (measured in units).\n\nSet this to 0 to use an unlimited distance."
