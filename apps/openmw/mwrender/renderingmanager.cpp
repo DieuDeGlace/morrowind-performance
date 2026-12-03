@@ -132,6 +132,11 @@ namespace
                 lm->processChangedSettings(Settings::shaders().mLightRadiusMultiplier,
                     Settings::shaders().mMaximumLightDistance, Settings::shaders().mLightFadeStart);
 
+                if (Settings::shaders().mGlobalIllumination)
+                    lm->enableGlobalIllumination();
+                else
+                    lm->disableGlobalIllumination();
+
                 return;
             }
             traverse(node);
@@ -248,6 +253,11 @@ namespace MWRender
 
         // Sync clustered lighting setting so it's more intuitive when viewed in the in-game setting panel
         Settings::shaders().mClusteredLighting.set(sceneRoot->getClusteredLighting());
+
+        // The ambient bounce grid is off by default; turn it on now if the settings ask for it, so
+        // its uniforms are part of the scene before the first frame is compiled.
+        if (Settings::shaders().mGlobalIllumination)
+            sceneRoot->enableGlobalIllumination();
 
         sceneRoot->setLightingMask(Mask_Lighting);
         mSceneRoot = sceneRoot;
@@ -1507,7 +1517,7 @@ namespace MWRender
                 bool lightManagersUpdated = false;
 
                 if (it->second == "max lights" || it->second == "clustered lighting"
-                    || it->second == "particle point lighting")
+                    || it->second == "particle point lighting" || it->second == "global illumination")
                 {
                     mViewer->stopThreading();
 
