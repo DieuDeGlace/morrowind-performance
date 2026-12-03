@@ -10,6 +10,8 @@
 
 #include "lib/light/util.glsl"
 
+#include "lib/light/global_illumination.glsl"
+
 uniform float near;
 uniform vec2 screenRes;
 uniform vec3 gridSize;
@@ -26,6 +28,12 @@ void doLighting(vec2 screenCoord, vec3 viewPos, vec3 viewNormal, float shininess
 
     diffuseLight *= shadowing;
     specularLight *= shadowing;
+
+#if @globalIllumination
+    // Bounced light from the surrounding probes. It arrives from every direction at once, so it is
+    // added to the ambient term and is not multiplied by the sun's shadowing.
+    ambientLight += sampleGlobalIllumination(viewPos);
+#endif
 
 #if @lightingMethodClustered
     LightGrid grid = lightGrid[getClusterTileIndex(screenRes, gridSize, near, screenCoord, viewPos.z)];
