@@ -38,3 +38,21 @@ For settings.cfg, merge into the existing [Shadows] section:
 
 This setting belongs to the performance build; stock OpenMW 0.51 requires this
 build or its own compatible shader modification. Existing defaults remain.
+
+## Bounced lighting
+
+An optional approximation of bounced light is available. A small grid of probes follows the player
+and records how much light reaches each point from the sun and nearby point lights. Shaded surfaces
+blend between the probes around them and add that light to their ambient term, so shadowed areas
+take on the colour of whatever lights them instead of relying on ambient light alone.
+
+Enable it in the game under Options -> Video -> Lights -> Bounced Lighting, or merge this into the
+`[Shaders]` section of `settings.cfg`:
+
+    global illumination = true
+
+It is off by default. This is a cheap single-bounce estimate rather than ray tracing: it does not test
+whether a wall stands between a probe and a light, so it lifts shadows in general rather than
+bouncing light accurately around corners. A fixed number of probes refresh each frame, so the cost
+does not grow with the number of lights in the scene.
+
