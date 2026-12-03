@@ -33,6 +33,7 @@ namespace Settings
         SettingValue<bool> mClusteredLighting{ mIndex, "Shaders", "clustered lighting" };
         SettingValue<bool> mClassicFalloff{ mIndex, "Shaders", "classic falloff" };
         SettingValue<bool> mMatchSunlightToSun{ mIndex, "Shaders", "match sunlight to sun" };
+        SettingValue<bool> mGlobalIllumination{ mIndex, "Shaders", "global illumination" };
         SettingValue<float> mLightRadiusMultiplier{ mIndex, "Shaders", "light radius multiplier",
             makeClampSanitizerFloat(1, 100) };
         SettingValue<float> mMaximumLightDistance{ mIndex, "Shaders", "maximum light distance",
