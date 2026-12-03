@@ -261,4 +261,70 @@ namespace
             EXPECT_FALSE(mManager.getShader(Files::pathToUnicodeString(templateName), mDefines));
         });
     }
+
+    // The ambient bounce term is only compiled into the lighting shader when the feature is on. Surface
+    // shaders link the lighting code in as a separate unit, so build that unit by the name the link
+    // directive uses. This checks that the include expands and that the uniforms the C++ side provides
+    // are the ones the shader declares.
+    class GlobalIlluminationShaderTest : public Test
+    {
+    protected:
+        GlobalIlluminationShaderTest()
+        {
+            const std::filesystem::path shaders
+                = std::filesystem::path{ OPENMW_PROJECT_SOURCE_DIR } / "files" / "shaders";
+            mManager.setShaderPath(shaders);
+        }
+
+        static ShaderManager::DefineMap definesFor(bool enabled)
+        {
+            ShaderManager::DefineMap defines = Shader::getDefaultDefines();
+            // The game adds the lighting settings to every shader at startup. Use the plain
+            // configuration: per-object lights and no shadows.
+            defines["lightingMethodClustered"] = "0";
+            defines["useGPUShader4"] = "0";
+            defines["maxLights"] = "8";
+            defines["classicFalloff"] = "0";
+            defines["forcePPL"] = "0";
+            defines["globalIllumination"] = enabled ? "1" : "0";
+            defines["giProbeCount"] = enabled ? "96" : "1";
+            return defines;
+        }
+
+        osg::ref_ptr<osg::Shader> build(bool enabled)
+        {
+            return mManager.getShader(
+                "lib/core/lighting_fragment_legacy.glsl", definesFor(enabled), osg::Shader::FRAGMENT);
+        }
+
+        ShaderManager mManager;
+    };
+
+    TEST_F(GlobalIlluminationShaderTest, disabled_compiles_the_bounce_lookup_out_of_the_lighting_shader)
+    {
+        const osg::ref_ptr<osg::Shader> shader = build(false);
+        ASSERT_NE(shader, nullptr);
+        const std::string& source = shader->getShaderSource();
+        // The lookup stays in the source behind a preprocessor condition the driver removes, so the
+        // setting must evaluate to "off" and no probe array may remain sized for real probes.
+        EXPECT_NE(source.find("#if 0\n    // Bounced light from the surrounding probes."), std::string::npos);
+        EXPECT_EQ(source.find("uniform float giProbes[96];"), std::string::npos);
+    }
+
+    TEST_F(GlobalIlluminationShaderTest, enabled_adds_the_bounce_lookup_and_its_uniforms)
+    {
+        const osg::ref_ptr<osg::Shader> shader = build(true);
+        ASSERT_NE(shader, nullptr);
+        const std::string& source = shader->getShaderSource();
+        EXPECT_NE(source.find("#if 1\n    // Bounced light from the surrounding probes."), std::string::npos);
+        EXPECT_NE(source.find("ambientLight += sampleGlobalIllumination(viewPos);"), std::string::npos);
+        EXPECT_NE(source.find("uniform mat4 giViewToWorld;"), std::string::npos);
+        EXPECT_NE(source.find("uniform float giProbes[96];"), std::string::npos);
+        EXPECT_NE(source.find("uniform vec3 giOrigin;"), std::string::npos);
+        EXPECT_NE(source.find("uniform vec3 giGridSize;"), std::string::npos);
+        EXPECT_NE(source.find("uniform vec3 giCellSize;"), std::string::npos);
+        // The template markers must all have been replaced, not left in the source.
+        EXPECT_EQ(source.find("@giProbeCount"), std::string::npos);
+        EXPECT_EQ(source.find("@globalIllumination"), std::string::npos);
+    }
 }
