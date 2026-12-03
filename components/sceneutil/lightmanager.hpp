@@ -16,12 +16,15 @@
 #include <components/misc/constants.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/sceneutil/clusteredlighting.hpp>
+#include <components/sceneutil/gisettings.hpp>
 #include <components/sceneutil/nodecallback.hpp>
 
 namespace SceneUtil
 {
     template <class T>
     using DoubleBuffer = std::array<T, 2>;
+
+    class GlobalIlluminationManager;
 
     class Light
     {
@@ -230,6 +233,11 @@ namespace SceneUtil
         /// Internal use only, called automatically by the LightManager's UpdateCallback
         void update(size_t frameNum);
 
+        /// All light sources collected for the current frame, with their world matrices. Valid from
+        /// the update traversal until the next frame's update; read-only, for CPU-side consumers such
+        /// as the global illumination grid.
+        const std::vector<LightSourceTransform>& getLights() const { return mLights; }
+
         /// Internal use only, called automatically by the LightSource's UpdateCallback
         void addLight(LightSource* lightSource, const osg::Matrixf& worldMat, size_t frameNum);
 
@@ -270,6 +278,21 @@ namespace SceneUtil
 
         Resource::ResourceSystem* getResourceSystem() { return mResourceSystem; }
 
+        /// @brief Enables the ambient bounce grid (see GlobalIlluminationManager).
+        /// @par Off by default. When enabled, the light manager's cull callback refreshes a fixed
+        /// number of probes per frame from this frame's light list and uploads them to the shaders.
+        /// Not thread safe: stop/start viewer threading first, as with enableClustered.
+        void enableGlobalIllumination(const GISettings& settings = GISettings{});
+
+        /// Disables the ambient bounce grid, removing its uniforms from the scene.
+        void disableGlobalIllumination();
+
+        bool getGlobalIlluminationEnabled() const { return mGlobalIllumination != nullptr; }
+
+        const GlobalIlluminationManager* getGlobalIllumination() const { return mGlobalIllumination.get(); }
+
+        GlobalIlluminationManager* getGlobalIllumination() { return mGlobalIllumination.get(); }
+
     private:
         void initPerObjectUniform(int targetLights);
         void initClustered();
@@ -304,6 +327,8 @@ namespace SceneUtil
         std::shared_ptr<PPLightBuffer> mPPLightBuffer;
 
         osg::ref_ptr<LightManagerCullCallback> mCullCallback;
+
+        std::unique_ptr<GlobalIlluminationManager> mGlobalIllumination;
     };
 
     class LightManagerCullCallback
