@@ -41,7 +41,7 @@ namespace SceneUtil
 
         /// Blends the sun and the supplied lights into the probe's stored irradiance. Lights are read
         /// straight from the LightManager's list for this frame; no copies are made.
-        void updateProbe(std::size_t index, const osg::Vec3f& sunDirection, const osg::Vec4f& sunColor,
+        void updateProbe(std::size_t index, const osg::Vec4f& sunColor,
             const std::vector<LightManager::LightSourceTransform>& lights, float radiusMultiplier);
 
         /// Trilinearly samples the probe lattice at an arbitrary world position.
@@ -92,8 +92,7 @@ namespace SceneUtil
         /// Refreshes this frame's probe budget and uploads the lattice. The caller supplies the
         /// eye position to centre the grid on and the sun's direction and colour as the shaders see
         /// them. Pass the cull visitor's traversal number as the frame.
-        void update(size_t frame, const osg::Vec3f& eyePos, const osg::Vec3f& sunDirection, const osg::Vec4f& sunColor,
-            const LightManager& lightManager);
+        void update(size_t frame, const osg::Vec3f& eyePos, const osg::Vec4f& sunColor, const LightManager& lightManager);
 
         /// Supplies the camera-to-world transform the shaders use to locate a surface in the lattice.
         void setInverseViewMatrix(size_t frame, const osg::Matrixf& inverseView);
