@@ -178,6 +178,11 @@ void main(void)
         directionalLighting(viewDir, viewNormal, shininess, sunDiffuse, sunAmbient, sunSpecular);
         pointLighting(screenCoord, viewDir, passViewPos, viewNormal, shininess, pointDiffuse, pointAmbient, pointSpecular);
         shadedLighting = diffuseColor * pointDiffuse + ambientColor * (pointAmbient + sunAmbient) + emissionColor * material.emissiveMult;
+#if @globalIllumination
+        // Bounced light belongs in the shaded term only, so it fills shadows without being added a
+        // second time where the sun already lights the surface.
+        shadedLighting += ambientColor * sampleGlobalIllumination(passViewPos);
+#endif
         shadedSpecular = specularColor * pointSpecular * material.specStrength;
         passLighting = shadedLighting + diffuseColor * sunDiffuse;
         passSpecular = shadedSpecular + specularColor * sunSpecular * material.specStrength;
