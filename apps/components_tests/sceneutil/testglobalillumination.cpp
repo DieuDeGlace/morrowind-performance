@@ -20,8 +20,6 @@ namespace
         return settings;
     }
 
-    const osg::Vec3f down(0, 0, -1);
-    const osg::Vec3f sideways(0, 1, 0);
     const osg::Vec4f white(1, 1, 1, 1);
 
     // A point light as the LightManager hands them to the grid: a LightSource with its world matrix.
@@ -84,14 +82,46 @@ namespace
                 << "the per-frame cost must stay fixed, not grow with the grid";
     }
 
-    TEST(GlobalIlluminationGridTest, sun_only_lights_probes_facing_the_sky)
+    TEST(GlobalIlluminationGridTest, sun_bounce_follows_brightness_and_not_the_suns_height)
     {
+        // A low evening sun still lights the whole ground, and that is when bounced light is most
+        // visible, so the bounce must not fade out with the sun's height. Only its brightness counts.
         GlobalIlluminationGrid grid(smallGrid());
-        grid.updateProbe(0, down, white, {}, 1.f);
-        EXPECT_FLOAT_EQ(grid.probeIrradiance(0).x(), 1.f);
+        grid.updateProbe(0, osg::Vec4f(0.5f, 0.4f, 0.3f, 1.f), {}, 1.f);
+        EXPECT_FLOAT_EQ(grid.probeIrradiance(0).x(), 0.5f);
+        EXPECT_FLOAT_EQ(grid.probeIrradiance(0).y(), 0.4f);
+        EXPECT_FLOAT_EQ(grid.probeIrradiance(0).z(), 0.3f);
 
-        grid.updateProbe(0, sideways, white, {}, 1.f);
-        EXPECT_FLOAT_EQ(grid.probeIrradiance(0).x(), 0.f);
+        grid.updateProbe(0, osg::Vec4f(), {}, 1.f); // night: no sun, no bounce
+        EXPECT_EQ(grid.probeIrradiance(0), osg::Vec3f());
+    }
+
+    TEST(GlobalIlluminationGridTest, a_point_light_reaches_to_its_radius_and_no_further)
+    {
+        GISettings settings = smallGrid();
+        settings.mBounceAlbedo = 1.f;
+        GlobalIlluminationGrid grid(settings);
+        const osg::Vec3f probePos = grid.probePosition(0);
+
+        // Right beside the probe the light contributes its full colour.
+        LightList touching{ pointLight(probePos + osg::Vec3f(1, 0, 0), white, 100.f) };
+        grid.updateProbe(0, osg::Vec4f(), touching, 1.f);
+        EXPECT_NEAR(grid.probeIrradiance(0).x(), 1.f, 0.02f);
+
+        // At a quarter of its radius the contribution has fallen to roughly nine sixteenths, and at
+        // three quarters to roughly one sixteenth: a smooth fade towards the edge of the radius.
+        LightList quarter{ pointLight(probePos + osg::Vec3f(25, 0, 0), white, 100.f) };
+        grid.updateProbe(0, osg::Vec4f(), quarter, 1.f);
+        EXPECT_NEAR(grid.probeIrradiance(0).x(), 0.75f * 0.75f, 1e-4f);
+
+        LightList threeQuarters{ pointLight(probePos + osg::Vec3f(75, 0, 0), white, 100.f) };
+        grid.updateProbe(0, osg::Vec4f(), threeQuarters, 1.f);
+        EXPECT_NEAR(grid.probeIrradiance(0).x(), 0.25f * 0.25f, 1e-4f);
+
+        // Just beyond the radius it contributes nothing at all.
+        LightList outside{ pointLight(probePos + osg::Vec3f(101, 0, 0), white, 100.f) };
+        grid.updateProbe(0, osg::Vec4f(), outside, 1.f);
+        EXPECT_EQ(grid.probeIrradiance(0), osg::Vec3f());
     }
 
     TEST(GlobalIlluminationGridTest, nearby_point_lights_contribute_more_than_distant_ones)
@@ -99,13 +129,14 @@ namespace
         GlobalIlluminationGrid grid(smallGrid());
         const osg::Vec3f probePos = grid.probePosition(0);
 
-        LightList nearLights{ pointLight(probePos + osg::Vec3f(10, 0, 0), white, 1000.f, 0.1f, 0.01f) };
-        LightList farLights{ pointLight(probePos + osg::Vec3f(400, 0, 0), white, 1000.f, 0.1f, 0.01f) };
+        // Both lights share the same radius, so only distance tells them apart.
+        LightList nearLights{ pointLight(probePos + osg::Vec3f(20, 0, 0), white, 1000.f) };
+        LightList farLights{ pointLight(probePos + osg::Vec3f(800, 0, 0), white, 1000.f) };
 
-        grid.updateProbe(0, sideways, osg::Vec4f(), nearLights, 1.f);
+        grid.updateProbe(0, osg::Vec4f(), nearLights, 1.f);
         const float nearContribution = grid.probeIrradiance(0).x();
 
-        grid.updateProbe(0, sideways, osg::Vec4f(), farLights, 1.f);
+        grid.updateProbe(0, osg::Vec4f(), farLights, 1.f);
         const float farContribution = grid.probeIrradiance(0).x();
 
         EXPECT_GT(nearContribution, farContribution);
@@ -118,7 +149,7 @@ namespace
         // The light is 500 units away with a 50 unit radius, so the probe is well outside it.
         LightList lights{ pointLight(grid.probePosition(0) + osg::Vec3f(500, 0, 0), white, 50.f) };
 
-        grid.updateProbe(0, sideways, osg::Vec4f(), lights, 1.f);
+        grid.updateProbe(0, osg::Vec4f(), lights, 1.f);
         EXPECT_EQ(grid.probeIrradiance(0), osg::Vec3f());
     }
 
@@ -128,10 +159,10 @@ namespace
         // 300 units away with a 200 unit radius: out of range at the default multiplier, in range at 2x.
         LightList lights{ pointLight(grid.probePosition(0) + osg::Vec3f(300, 0, 0), white, 200.f) };
 
-        grid.updateProbe(0, sideways, osg::Vec4f(), lights, 1.f);
+        grid.updateProbe(0, osg::Vec4f(), lights, 1.f);
         EXPECT_EQ(grid.probeIrradiance(0), osg::Vec3f());
 
-        grid.updateProbe(0, sideways, osg::Vec4f(), lights, 2.f);
+        grid.updateProbe(0, osg::Vec4f(), lights, 2.f);
         EXPECT_GT(grid.probeIrradiance(0).x(), 0.f);
     }
 
@@ -145,7 +176,7 @@ namespace
         for (int i = 0; i < 50; ++i)
             lights.push_back(pointLight(grid.probePosition(0), osg::Vec4f(5, 5, 5, 1), 1000.f));
 
-        grid.updateProbe(0, sideways, osg::Vec4f(), lights, 1.f);
+        grid.updateProbe(0, osg::Vec4f(), lights, 1.f);
         const osg::Vec3f irradiance = grid.probeIrradiance(0);
         EXPECT_LE(irradiance.x(), 2.f);
         EXPECT_LE(irradiance.y(), 2.f);
@@ -157,13 +188,13 @@ namespace
         GlobalIlluminationGrid grid(smallGrid());
         LightList lights{ pointLight(grid.probePosition(0), osg::Vec4f(0.2f, 0.2f, 0.2f, 1.f), 1000.f) };
 
-        grid.updateProbe(0, sideways, osg::Vec4f(), lights, 1.f); // point light only
+        grid.updateProbe(0, osg::Vec4f(), lights, 1.f); // point light only
         const float pointOnly = grid.probeIrradiance(0).x();
 
-        grid.updateProbe(0, down, osg::Vec4f(0.3f, 0.3f, 0.3f, 1.f), {}, 1.f); // sun only
+        grid.updateProbe(0, osg::Vec4f(0.3f, 0.3f, 0.3f, 1.f), {}, 1.f); // sun only
         const float sunOnly = grid.probeIrradiance(0).x();
 
-        grid.updateProbe(0, down, osg::Vec4f(0.3f, 0.3f, 0.3f, 1.f), lights, 1.f); // both
+        grid.updateProbe(0, osg::Vec4f(0.3f, 0.3f, 0.3f, 1.f), lights, 1.f); // both
         const float combined = grid.probeIrradiance(0).x();
 
         EXPECT_NEAR(combined, pointOnly + sunOnly, 1e-4f);
@@ -177,7 +208,7 @@ namespace
         ASSERT_EQ(grid.probeCount(), 4u);
 
         // Light only probe 0 (x=0,z=0); its x-neighbour (probe 1, x=1,z=0) stays unlit.
-        grid.updateProbe(0, down, white, {}, 1.f);
+        grid.updateProbe(0, white, {}, 1.f);
 
         const osg::Vec3f litProbe = grid.probePosition(0);
         const osg::Vec3f unlitProbe = grid.probePosition(1);
@@ -201,7 +232,7 @@ namespace
         GlobalIlluminationGrid grid(settings);
         ASSERT_EQ(grid.probeCount(), 1u);
 
-        grid.updateProbe(0, down, white, {}, 1.f);
+        grid.updateProbe(0, white, {}, 1.f);
         EXPECT_NEAR(grid.sample(grid.probePosition(0)).x(), 1.f, 1e-4f);
         // Any position should resolve to the single probe rather than crash.
         EXPECT_NEAR(grid.sample(osg::Vec3f(5000, -3000, 2000)).x(), 1.f, 1e-4f);
@@ -214,7 +245,7 @@ namespace
         // Light only the x=0 plane of probes (indices 0,2,4,6 in a 2x2x2 grid) so the x=100 plane
         // stays at zero, giving a known gradient to sample across.
         for (std::size_t index : { 0u, 2u, 4u, 6u })
-            grid.updateProbe(index, down, white, {}, 1.f);
+            grid.updateProbe(index, white, {}, 1.f);
 
         const osg::Vec3f litProbe = grid.probePosition(0);
         const osg::Vec3f unlitProbe = grid.probePosition(1);
@@ -229,7 +260,7 @@ namespace
     {
         GlobalIlluminationGrid grid(smallGrid());
         for (std::size_t index = 0; index < grid.probeCount(); ++index)
-            grid.updateProbe(index, down, osg::Vec4f(float(index), float(index), float(index), 1.f), {}, 1.f);
+            grid.updateProbe(index, osg::Vec4f(float(index), float(index), float(index), 1.f), {}, 1.f);
 
         std::vector<float> array;
         grid.writeToArray(array);
@@ -248,7 +279,7 @@ namespace
     {
         GlobalIlluminationGrid grid(smallGrid());
         for (std::size_t index = 0; index < grid.probeCount(); ++index)
-            grid.updateProbe(index, down, white, {}, 1.f);
+            grid.updateProbe(index, white, {}, 1.f);
         ASSERT_GT(grid.sample(grid.probePosition(3)).x(), 0.f);
 
         grid.clearIrradiance();
