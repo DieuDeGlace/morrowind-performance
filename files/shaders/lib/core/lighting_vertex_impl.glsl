@@ -10,6 +10,10 @@
 
 #include "lib/light/util.glsl"
 
+#if @globalIllumination
+#include "lib/light/global_illumination.glsl"
+#endif
+
 uniform float near;
 uniform vec2 screenRes;
 uniform vec3 gridSize;
