@@ -178,6 +178,11 @@ void main(void)
     directionalLighting(viewDir, viewNormal, shininess, sunDiffuse, sunAmbient, unusedSpecular1);
     pointLighting(clipToScreen(gl_Position), viewDir, viewPos.xyz, viewNormal, shininess, pointDiffuse, pointAmbient, unusedSpecular2);
     shadedLighting = pointDiffuse + pointAmbient + sunAmbient;
+#if @globalIllumination
+    // Bounced light belongs in the shaded term only, so it fills shadows without being added a
+    // second time where the sun already lights the surface.
+    shadedLighting += sampleGlobalIllumination(passViewPos);
+#endif
     passLighting = shadedLighting + sunDiffuse;
     clampLighting(shadedLighting);
     clampLighting(passLighting);
