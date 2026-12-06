@@ -17,7 +17,7 @@ namespace SceneUtil
         float mCellSize = 512.f;
         // Diffuse surfaces return less light than they receive; this keeps a single bounce from
         // brightening a scene instead of only softly filling in its shadows.
-        float mBounceAlbedo = 0.35f;
+        float mBounceAlbedo = 0.6f;
         float mMaxIrradiance = 4.f;
     };
 }
