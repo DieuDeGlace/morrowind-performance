@@ -9,8 +9,6 @@ namespace SceneUtil
 {
     namespace
     {
-        constexpr float sMinAttenuationDenominator = 0.0001f;
-
         osg::Uniform* makeUniform(const char* name, const osg::Vec3f& value)
         {
             return new osg::Uniform(name, value);
@@ -69,32 +67,33 @@ namespace SceneUtil
         return selected;
     }
 
-    void GlobalIlluminationGrid::updateProbe(std::size_t index, const osg::Vec3f& sunDirection,
-        const osg::Vec4f& sunColor, const std::vector<LightManager::LightSourceTransform>& lights,
-        float radiusMultiplier)
+    void GlobalIlluminationGrid::updateProbe(std::size_t index, const osg::Vec4f& sunColor,
+        const std::vector<LightManager::LightSourceTransform>& lights, float radiusMultiplier)
     {
         Probe& probe = mProbes.at(index);
 
-        // The sun's contribution assumes an upward-facing hemisphere, the common case for the ground
-        // and roofs that make up most bounce surfaces, keeping the estimate to a single dot product.
-        const float skyFacing = std::clamp(-sunDirection.z(), 0.f, 1.f);
-        osg::Vec3f irradiance(sunColor.x() * skyFacing, sunColor.y() * skyFacing, sunColor.z() * skyFacing);
+        // The sun's contribution follows how bright the sun is. The bounce is deliberately not tied to
+        // the sun's height: a low evening sun still lights the whole ground, and that is exactly when
+        // warm bounced light is most visible, so weighting it by angle would fade the effect out at the
+        // times of day it matters most.
+        osg::Vec3f irradiance(sunColor.x(), sunColor.y(), sunColor.z());
 
         for (const LightManager::LightSourceTransform& transform : lights)
         {
+            const Light& light = *transform.mLightSource->getLight(0);
+
+            // Weight each light by a smooth falloff to the edge of its radius, the same reach the
+            // shaders light things over. Its colour already carries its brightness, so this lets a
+            // lantern tint the shadows around it in its own colour. The raw attenuation formula
+            // alone falls off far too fast to be seen here.
             const float radius = transform.mLightSource->getRadius() * radiusMultiplier;
             const osg::Vec3f lightPos = transform.mWorldMatrix.getTrans();
-            const osg::Vec3f offset = lightPos - probe.mPosition;
-            const float distance2 = offset.length2();
-            if (radius > 0.f && distance2 > radius * radius)
+            const float distance = (lightPos - probe.mPosition).length();
+            if (radius > 0.f && distance > radius)
                 continue;
 
-            const Light& light = *transform.mLightSource->getLight(0);
-            const float distance = std::sqrt(distance2);
-            const float attenuation = 1.f
-                / std::max(sMinAttenuationDenominator,
-                    light.getConstantAttenuation() + light.getLinearAttenuation() * distance
-                        + light.getQuadraticAttenuation() * distance2);
+            const float reach = radius > 0.f ? std::clamp(1.f - distance / radius, 0.f, 1.f) : 1.f;
+            const float attenuation = reach * reach;
 
             irradiance
                 += osg::Vec3f(light.getDiffuse().x(), light.getDiffuse().y(), light.getDiffuse().z()) * attenuation;
@@ -204,8 +203,8 @@ namespace SceneUtil
         stateset.addUniform(mInverseViewUniform[frameId]);
     }
 
-    void GlobalIlluminationManager::update(size_t frame, const osg::Vec3f& eyePos, const osg::Vec3f& sunDirection,
-        const osg::Vec4f& sunColor, const LightManager& lightManager)
+    void GlobalIlluminationManager::update(size_t frame, const osg::Vec3f& eyePos, const osg::Vec4f& sunColor,
+        const LightManager& lightManager)
     {
         const size_t frameId = frame % 2;
         if (frame == mLastFrame[frameId])
@@ -226,7 +225,7 @@ namespace SceneUtil
         const auto& lights = lightManager.getLights();
         const float radiusMultiplier = lightManager.getPointLightRadiusMultiplier();
         for (std::size_t index : mGrid.selectProbesToUpdate())
-            mGrid.updateProbe(index, sunDirection, sunColor, lights, radiusMultiplier);
+            mGrid.updateProbe(index, sunColor, lights, radiusMultiplier);
 
         upload(frame);
     }
