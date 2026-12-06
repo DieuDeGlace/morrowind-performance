@@ -303,11 +303,8 @@ namespace SceneUtil
                 // to another camera.
                 const osg::Matrixf inverseView = osg::Matrixf::inverse(*viewMatrix);
                 const osg::Vec3f eyePos = inverseView.getTrans();
-                const osg::Vec4f sunPosition = sun->getPosition();
-                const osg::Vec3f sunDirection = osg::Vec3f(sunPosition.x(), sunPosition.y(), sunPosition.z());
-                const osg::Vec3f safeSunDirection = sunDirection.length2() > 0.f ? sunDirection : osg::Vec3f(0.f, 0.f, -1.f);
                 globalIllumination->setInverseViewMatrix(frame, inverseView);
-                globalIllumination->update(frame, eyePos, safeSunDirection, sun->getDiffuse(), *node);
+                globalIllumination->update(frame, eyePos, sun->getDiffuse(), *node);
             }
 
             if (node->getClusteredLighting())
