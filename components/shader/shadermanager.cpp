@@ -900,6 +900,7 @@ namespace Shader
             { "numViews", "1" },
             { "particle", "0" },
             { "particlePointLighting", "1" },
+            { "billboard", "0" },
             { "globalIllumination", "0" },
             { "giProbeCount", "1" },
         };

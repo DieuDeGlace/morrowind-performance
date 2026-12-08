@@ -38,6 +38,7 @@
 
 #include <components/resource/bulletshape.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/resource/scenemanager.hpp>
 
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
@@ -76,6 +77,7 @@
 #include "../mwrender/animation.hpp"
 #include "../mwrender/bulletdebugdraw.hpp"
 #include "../mwrender/camera.hpp"
+#include "../mwrender/esm4npcanimation.hpp"
 #include "../mwrender/npcanimation.hpp"
 #include "../mwrender/postprocessor.hpp"
 #include "../mwrender/renderingmanager.hpp"
@@ -228,17 +230,30 @@ namespace MWWorld
         const std::vector<std::string>& groundcoverFiles, ToUTF8::Utf8Encoder* encoder, Loading::Listener* listener)
     {
         mContentFiles = contentFiles;
-        mESMVersions.resize(mContentFiles.size(), -1);
+        mGameFormats.resize(mContentFiles.size(), ESM::GameFormat::Unknown);
 
         loadContentFiles(fileCollections, contentFiles, encoder, listener);
         loadGroundcoverFiles(fileCollections, groundcoverFiles, encoder, listener);
+
+        // The load scripts can still write GMSTs, so a translated label can't be shown yet
+        if (listener != nullptr)
+        {
+            listener->setLabel({});
+            listener->setProgressRange(1);
+        }
+
         MWBase::Environment::get().getLuaManager()->contentFilesLoaded();
 
         fillGlobalVariables();
 
+        if (listener != nullptr)
+            listener->setLabel("#{OMWEngine:InitializingData}");
+
         mStore.setUp();
-        mStore.validateRecords(mReaders);
+        mStore.validateRecords(mReaders, listener);
         mStore.movePlayerRecord();
+
+        mResourceSystem->getSceneManager()->setOptimizerBlacklist(MWRender::getESM4ActorModels(mStore));
 
         mSwimHeightScale = mStore.get<ESM::GameSetting>().find("fSwimHeightScale")->mValue.getFloat();
     }
@@ -246,8 +261,14 @@ namespace MWWorld
     void World::init(Debug::Level maxRecastLogLevel, osgViewer::Viewer* viewer, osg::ref_ptr<osg::Group> rootNode,
         const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, SceneUtil::UnrefQueue& unrefQueue)
     {
-        mPhysics = std::make_unique<MWPhysics::PhysicsSystem>(
-            mResourceSystem, std::make_unique<MWRender::DebugDrawer>(rootNode));
+        mPhysics = std::make_unique<MWPhysics::PhysicsSystem>(mResourceSystem,
+            std::make_unique<MWRender::DebugDrawer>(rootNode),
+            [this](const MWWorld::Ptr& ptr, int nifRecordIndex) -> std::optional<osg::Matrixf> {
+                MWRender::Animation* animation = mRendering->getAnimation(ptr);
+                if (animation == nullptr)
+                    return std::nullopt;
+                return animation->getNodeTransformRelativeToBase(nifRecordIndex);
+            });
 
         if (Settings::navigator().mEnable)
         {
@@ -532,9 +553,9 @@ namespace MWWorld
         return *mPlayer;
     }
 
-    const std::vector<int>& World::getESMVersions() const
+    const std::vector<ESM::GameFormat>& World::getGameFormats() const
     {
-        return mESMVersions;
+        return mGameFormats;
     }
 
     LocalScripts& World::getLocalScripts()
@@ -2788,7 +2809,7 @@ namespace MWWorld
         ToUTF8::Utf8Encoder* encoder, Loading::Listener* listener)
     {
         GameContentLoader gameContentLoader;
-        EsmLoader esmLoader(mStore, mReaders, encoder, mESMVersions);
+        EsmLoader esmLoader(mStore, mReaders, encoder, mGameFormats);
 
         gameContentLoader.addLoader(".esm", esmLoader);
         gameContentLoader.addLoader(".esp", esmLoader);
