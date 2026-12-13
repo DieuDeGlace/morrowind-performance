@@ -1012,7 +1012,7 @@ namespace MWRender
                 // Build occluder mesh for building-sized objects
                 if (buildOccluders)
                 {
-                    float scaledRadius = cnode->getBound().radius() * ref.mScale;
+                    float scaledRadius = cnode->getBound().radius() * ref.getMaxScale();
                     if (scaledRadius >= occluderMinRadius)
                     {
                         // Scale grid resolution with object size so grid cell size stays ~constant.
