@@ -580,7 +580,7 @@ namespace MWPhysics
                 = osg::Vec3f(Misc::Convert::toOsg(body->mSnapshot.getOrigin())) - rotation * body->mCenter;
             try
             {
-                world->rotateObject(body->mPtr, Misc::toEulerAnglesZYX(rotation));
+                world->rotateObject(body->mPtr, Misc::toEulerAnglesZYX(Misc::Convert::toGlm(rotation)));
                 body->mPtr = world->moveObject(body->mPtr, position);
                 if (body->mRemoved)
                     continue;
@@ -794,7 +794,7 @@ namespace MWPhysics
         reportDestruction(body);
         splash(body);
         MWBase::Environment::get().getSoundManager()->playSound3D(
-            item.getRefData().getPosition().asVec3(), item.getClass().getDownSoundId(item), 1.f, .8f);
+            Misc::Convert::toGlm(item.getRefData().getPosition().asVec3()), item.getClass().getDownSoundId(item), 1.f, .8f);
         if (!debris)
         {
             Log(Debug::Info) << "Item physics: " << item.getCellRef().getRefId() << " shattered";
