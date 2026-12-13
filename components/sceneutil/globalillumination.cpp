@@ -20,17 +20,17 @@ namespace SceneUtil
         mProbes.clear();
         mProbes.reserve(static_cast<std::size_t>(size.x()) * size.y() * size.z());
 
-        const osg::Vec3f half((size.x() - 1) * 0.5f * mSettings.mCellSize,
-            (size.y() - 1) * 0.5f * mSettings.mCellSize, (size.z() - 1) * 0.5f * mSettings.mCellSize);
+        const float cellSize = mSettings.mCellSize;
+        const osg::Vec3f half(
+            (size.x() - 1) * 0.5f * cellSize, (size.y() - 1) * 0.5f * cellSize, (size.z() - 1) * 0.5f * cellSize);
 
         for (int z = 0; z < size.z(); ++z)
             for (int y = 0; y < size.y(); ++y)
                 for (int x = 0; x < size.x(); ++x)
                 {
                     Probe probe;
-                    probe.mPosition = origin
-                        + osg::Vec3f(x * mSettings.mCellSize, y * mSettings.mCellSize, z * mSettings.mCellSize)
-                        - half;
+                    probe.mPosition
+                        = origin + osg::Vec3f(x * cellSize, y * cellSize, z * cellSize) - half;
                     mProbes.push_back(probe);
                 }
     }
@@ -66,7 +66,8 @@ namespace SceneUtil
         // The sun's contribution assumes an upward-facing hemisphere, the common case for the ground
         // and roofs that make up most bounce surfaces, keeping the estimate to a single dot product.
         const float skyFacing = std::clamp(-sunDirection.z(), 0.f, 1.f);
-        osg::Vec3f irradiance(sunColor.x() * skyFacing, sunColor.y() * skyFacing, sunColor.z() * skyFacing);
+        osg::Vec3f irradiance(sunColor.r(), sunColor.g(), sunColor.b());
+        irradiance *= skyFacing;
 
         for (const GILightSample& light : nearbyLights)
         {
@@ -81,12 +82,13 @@ namespace SceneUtil
                     light.mConstantAttenuation + light.mLinearAttenuation * distance
                         + light.mQuadraticAttenuation * distance2);
 
-            irradiance += osg::Vec3f(light.mDiffuse.x(), light.mDiffuse.y(), light.mDiffuse.z()) * attenuation;
+            irradiance += osg::Vec3f(light.mDiffuse.r(), light.mDiffuse.g(), light.mDiffuse.b()) * attenuation;
         }
 
         irradiance *= mSettings.mBounceAlbedo;
-        probe.mIrradiance = osg::Vec3f(std::min(irradiance.x(), mSettings.mMaxIrradiance),
-            std::min(irradiance.y(), mSettings.mMaxIrradiance), std::min(irradiance.z(), mSettings.mMaxIrradiance));
+        const float cap = mSettings.mMaxIrradiance;
+        probe.mIrradiance = osg::Vec3f(
+            std::min(irradiance.x(), cap), std::min(irradiance.y(), cap), std::min(irradiance.z(), cap));
     }
 
     std::size_t GlobalIlluminationGrid::index(int x, int y, int z) const
@@ -131,12 +133,12 @@ namespace SceneUtil
             return mProbes[index(x0 + dx * xStep, y0 + dy * yStep, z0 + dz * zStep)].mIrradiance;
         };
 
-        const osg::Vec3f c00 = at(0, 0, 0) * (1 - tx) + at(1, 0, 0) * tx;
-        const osg::Vec3f c10 = at(0, 1, 0) * (1 - tx) + at(1, 1, 0) * tx;
-        const osg::Vec3f c01 = at(0, 0, 1) * (1 - tx) + at(1, 0, 1) * tx;
-        const osg::Vec3f c11 = at(0, 1, 1) * (1 - tx) + at(1, 1, 1) * tx;
-        const osg::Vec3f c0 = c00 * (1 - ty) + c10 * ty;
-        const osg::Vec3f c1 = c01 * (1 - ty) + c11 * ty;
-        return c0 * (1 - tz) + c1 * tz;
+        const osg::Vec3f c00 = at(0, 0, 0) * (1.f - tx) + at(1, 0, 0) * tx;
+        const osg::Vec3f c10 = at(0, 1, 0) * (1.f - tx) + at(1, 1, 0) * tx;
+        const osg::Vec3f c01 = at(0, 0, 1) * (1.f - tx) + at(1, 0, 1) * tx;
+        const osg::Vec3f c11 = at(0, 1, 1) * (1.f - tx) + at(1, 1, 1) * tx;
+        const osg::Vec3f c0 = c00 * (1.f - ty) + c10 * ty;
+        const osg::Vec3f c1 = c01 * (1.f - ty) + c11 * ty;
+        return c0 * (1.f - tz) + c1 * tz;
     }
 }

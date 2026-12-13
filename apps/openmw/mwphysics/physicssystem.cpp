@@ -676,8 +676,8 @@ namespace MWPhysics
         // Processing levels for actors, as Oblivion has them. An actor at rest on the ground (no movement, no push)
         // is not simulated: it stays where it stands. A moving actor far from the player is simulated every other
         // frame that steps the simulation, twice as far each time, as distant actors need not collide every step.
+        // Only frames that actually step the simulation advance the counter; non-stepping frames move nothing.
         const osg::Vec3f playerPosition = world->getPlayerConstPtr().getRefData().getPosition().asVec3();
-        // Only frames that step the simulation count: the others move nothing
         if (willSimulate)
             ++mSimulationFrame;
         const bool processingLevels = Settings::physics().mActorProcessingLevels;
@@ -690,17 +690,20 @@ namespace MWPhysics
             if (!ptr.getClass().isMobile(ptr))
                 continue;
 
-            unsigned rate = 1; // frames each simulation covers
+            unsigned int rate = 1; // number of simulation frames this step covers
             if (processingLevels && ptr != world->getPlayerConstPtr() && physicActor->getOnGround()
                 && physicActor->getInertialForce() == osg::Vec3f())
             {
                 if (physicActor->peekVelocity() == osg::Vec3f())
-                    continue; // at rest
+                    continue; // at rest: nothing to simulate
                 const float distance2 = (physicActor->getSimulationPosition() - playerPosition).length2();
                 if (willSimulate && distance2 > sFullProcessingDistance * sFullProcessingDistance)
                 {
-                    // Spread over the frames by the actor, so that half of them run each frame
-                    const auto phase = static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(physicActor.get()) >> 4);
+                    // Stagger distant actors across frames so only half run per step. The lower
+                    // bits of a heap pointer are always zero (minimum alignment), so we shift
+                    // them off to get real address entropy as a cheap, stable per-actor offset.
+                    const auto phase
+                        = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(physicActor.get()) >> 4);
                     if ((mSimulationFrame + phase) % sDistantSimulationRate != 0)
                         continue;
                     rate = sDistantSimulationRate;
