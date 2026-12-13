@@ -152,6 +152,7 @@ add_component_dir (sceneutil
     detourdebugdraw navmesh agentpath animblendrules shadow shadowprojection shadowdepthrestore mwshadowtechnique recastmesh shadowsbin osgacontroller rtt
     screencapture depth color riggeometryosgaextension extradata unrefqueue lightcommon clearcolor
     cullsafeboundsvisitor keyframe nodecallback templateref textkeymap userdata glextensions fog texmat material occlusionculling billboardgeometry
+    globalillumination clusteredlightshadows softshadowtuning
     )
 
 add_component_dir (nif

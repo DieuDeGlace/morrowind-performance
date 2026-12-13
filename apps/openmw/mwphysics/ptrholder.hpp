@@ -35,6 +35,8 @@ namespace MWPhysics
         void setVelocity(osg::Vec3f velocity) { mVelocity = velocity; }
 
         osg::Vec3f velocity() { return std::exchange(mVelocity, osg::Vec3f()); }
+        // The velocity without taking it, to tell whether an actor is at rest
+        const osg::Vec3f& peekVelocity() const { return mVelocity; }
 
         void setSimulationPosition(const osg::Vec3f& position) { mSimulationPosition = position; }
 

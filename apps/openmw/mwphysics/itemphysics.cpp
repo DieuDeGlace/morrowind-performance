@@ -580,7 +580,8 @@ namespace MWPhysics
                 = osg::Vec3f(Misc::Convert::toOsg(body->mSnapshot.getOrigin())) - rotation * body->mCenter;
             try
             {
-                world->rotateObject(body->mPtr, Misc::toEulerAnglesZYX(Misc::Convert::toGlm(rotation)));
+                world->rotateObject(body->mPtr,
+                    Misc::Convert::toOsg(Misc::toEulerAnglesZYX(Misc::Convert::toGlm(rotation))));
                 body->mPtr = world->moveObject(body->mPtr, position);
                 if (body->mRemoved)
                     continue;

@@ -112,6 +112,9 @@ file(GLOB UNITTEST_SRC_FILES
     sceneutil/testshadowupdate.cpp
     sceneutil/testriggeometry.cpp
     sceneutil/userdata.cpp
+    sceneutil/testglobalillumination.cpp
+    sceneutil/testclusteredlightshadows.cpp
+    sceneutil/testsoftshadowtuning.cpp
 
     bsa/testbsafile.cpp
     bsa/testcompressedbsafile.cpp

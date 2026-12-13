@@ -10,6 +10,23 @@ The original defaults are preserved: occlusion culling is off and shadow update 
 
 The supplied preset enables software occlusion culling and sets shadow update interval to 2. Shadow reuse matters when shadows are enabled. These are experimental optimizations: measure frame times in your own dense scenes. Occluded shadow casters can lose shadows; temporal reuse can produce shadow lag or brief artifacts. Set `occlusion culling = false` or `shadow update interval = 1` to disable the corresponding feature.
 
+## Actor processing levels
+
+Like Oblivion, the physics can process actors by levels instead of all of them in full every step. With
+`actor processing levels = true` under `[Physics]` (in the preset; off by default):
+
+- An actor standing still on the ground, with no movement and nothing pushing it, is not simulated. It stays
+  where it stands until it moves again.
+- A moving actor on the ground more than 4,096 units (half a cell) from the player is simulated every other
+  physics step, covering twice the distance each time. Half of such actors run in each step.
+
+The player, falling or pushed actors, and actors near the player are always simulated in full. In OpenOB's test
+of 111 NPCs in Oblivion's Anvil, frame time fell from 7.4 ms to 4.5 ms and physics from 2.2 ms (plus 4.4 ms in
+its worker thread) to 0.16 ms (plus 0.26 ms), most of them standing. In Morrowind's Balmora with 100 extra
+nix-hounds (130 actors), physics was already cheap (0.45 ms plus 0.75 ms) and frame time did not change
+(6.5 ms either way); the gain depends on how many actors stand still. Distant actors may move in coarser steps;
+set it to false to compare.
+
 ## Build on Windows
 
 Install Visual Studio 2022 Build Tools with the C++ desktop workload, Git, and 7-Zip. In PowerShell at the repository root run:
