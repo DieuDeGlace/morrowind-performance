@@ -14,8 +14,6 @@ workflow:
     on_new_commit: interruptible
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
-      when: never
     - if: $CI_COMMIT_BRANCH && $CI_COMMIT_REF_PROTECTED == 'true'
       # continue running master and release branch pipelines when we do back-to-back merges in case one introduces a regression
       auto_cancel:
@@ -39,7 +37,7 @@ variables:
     - saas-linux-medium-amd64
   image: ubuntu:24.04
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
 
 Ubuntu_GCC_preprocess:
   extends: .Ubuntu_Image
@@ -107,7 +105,7 @@ Almalinux_Generic:
     - saas-linux-medium-amd64
   image: almalinux:9
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
   cache:
     - key:
         prefix: almalinux-generic-$CI_COMMIT_REF_PROTECTED
@@ -160,7 +158,7 @@ Almalinux_Generic:
 .base_Generic_Integration_Tests:
   stage: test
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
   needs:
     - job: "Almalinux_Generic"
       artifacts: true
@@ -189,6 +187,8 @@ Almalinux_Generic:
 Almalinux_Generic_Integration_Tests:
   extends: .base_Generic_Integration_Tests
   image: almalinux:9
+  variables:
+    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 1
   before_script:
     - dnf install -y xorg-x11-server-Xvfb alsa-utils git-lfs openal-soft
     - CI/install_uv.sh
@@ -196,6 +196,8 @@ Almalinux_Generic_Integration_Tests:
 Arch_Linux_Generic_Integration_Tests:
   extends: .base_Generic_Integration_Tests
   image: archlinux
+  variables:
+    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 2
   before_script:
     - pacman --noconfirm -Syu xorg-server-xvfb alsa-utils git-lfs openal
     - CI/install_uv.sh
@@ -211,6 +213,8 @@ PushToCoverityBranch:
     - if: $CI_PROJECT_ID != "7107382"
       when: never
     - if: $CI_COMMIT_REF_NAME == "master"
+  variables:
+    GIT_DEPTH: "0"
   script:
     - git push $CI_REPOSITORY_URL HEAD:coverity
 
@@ -276,7 +280,7 @@ Coverity_Upload:
   needs:
     - Coverity
 
-Ubuntu_GCC:
+.base_Ubuntu_GCC:
   extends: .Ubuntu
   cache:
     key: Ubuntu_GCC.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
@@ -290,8 +294,14 @@ Ubuntu_GCC:
   # When CCache doesn't exist (e.g. first build on a fork), build takes more than 1h, which is the default for forks.
   timeout: 2h
 
+Ubuntu_GCC:
+  extends: .base_Ubuntu_GCC
+  artifacts:
+    paths:
+      - "**/CMakeCache.txt"
+
 Ubuntu_GCC_asan:
-  extends: Ubuntu_GCC
+  extends: .base_Ubuntu_GCC
   cache:
     key: Ubuntu_GCC_asan.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
   variables:
@@ -316,6 +326,7 @@ Clang_Format:
   script:
     - CI/check_cmake_format.sh
     - CI/check_file_names.sh
+    - CI/check_bom.sh
     - CI/check_clang_format.sh
   timeout: 15m
 
@@ -365,7 +376,7 @@ Ubuntu_GCC_Debug:
   timeout: 2h
 
 Ubuntu_GCC_tests:
-  extends: Ubuntu_GCC
+  extends: .base_Ubuntu_GCC
   cache:
     key: Ubuntu_GCC_tests.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
   variables:
@@ -379,7 +390,7 @@ Ubuntu_GCC_tests:
       junit: build/*-tests.xml
 
 .Ubuntu_GCC_tests_Debug:
-  extends: Ubuntu_GCC
+  extends: .base_Ubuntu_GCC
   cache:
     key: Ubuntu_GCC_tests_Debug.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
   variables:
@@ -395,7 +406,7 @@ Ubuntu_GCC_tests:
       junit: build/*-tests.xml
 
 Ubuntu_GCC_tests_asan:
-  extends: Ubuntu_GCC
+  extends: .base_Ubuntu_GCC
   cache:
     key: Ubuntu_GCC_tests_asan.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
   variables:
@@ -414,11 +425,10 @@ Ubuntu_GCC_tests_asan:
     reports:
       junit: build/*-tests.xml
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_ID != "7107382"
 
 Ubuntu_GCC_tests_ubsan:
-  extends: Ubuntu_GCC
+  extends: .base_Ubuntu_GCC
   cache:
     key: Ubuntu_GCC_tests_ubsan.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
   variables:
@@ -434,11 +444,10 @@ Ubuntu_GCC_tests_ubsan:
     reports:
       junit: build/*-tests.xml
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_ID != "7107382"
 
 .Ubuntu_GCC_tests_tsan:
-  extends: Ubuntu_GCC
+  extends: .base_Ubuntu_GCC
   cache:
     key: Ubuntu_GCC_tests_tsan.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
   variables:
@@ -460,6 +469,8 @@ Ubuntu_GCC_tests_coverage:
   cache:
     key: Ubuntu_GCC_tests_coverage.ubuntu_24.04.v2
     paths:
+      - apt-cache/
+      - ccache/
       - .cache/pip
   variables:
     BUILD_WITH_CODE_COVERAGE: 1
@@ -478,32 +489,52 @@ Ubuntu_GCC_tests_coverage:
         path: coverage.xml
       junit: build/*-tests.xml
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_ID != "7107382"
 
-.Ubuntu_GCC_FetchContent_Static_Deps:
-  extends: Ubuntu_GCC
+Fedora_GCC_Ninja:
+  tags: [saas-linux-medium-amd64]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        - "**/CMakeLists.txt"
-        - "cmake/**/*"
-        - "CI/**/*"
-        - ".gitlab-ci.yml"
+    - if: $CI_PIPELINE_SOURCE == "push"
+  stage: build
+  image: fedora:45
   cache:
-    key: Ubuntu_GCC_FetchContent_Static_Deps.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
+    key: Fedora_GCC_Ninja.v1.$CI_COMMIT_REF_PROTECTED
     paths:
-      - apt-cache/
       - ccache/
       - build/extern/fetched/
   before_script:
-    - CI/install_debian_deps.sh gcc openmw-deps openmw-deps-static
+    - dnf install -y -q --setopt=install_weak_deps=False
+        binutils gcc gcc-c++ ninja-build cmake ccache unzip git pkgconf-pkg-config ca-certificates
+        boost-devel freetype-devel SDL2-devel openal-soft-devel
+        libavcodec-free-devel libavformat-free-devel libavutil-free-devel
+        libswscale-free-devel libswresample-free-devel
+        qt6-qtbase-devel qt6-qttools-devel qt6-qtsvg qt6-qtsvg-devel
+        unshield-devel tinyxml-devel lz4-devel
+        libpng-devel libjpeg-turbo-devel luajit-devel
+        sqlite-devel libicu-devel yaml-cpp-devel
+        collada-dom-devel libGL-devel libX11-devel
+        libXcursor-devel libXft-devel libXext-devel libXrandr-devel libxkbcommon-devel libXinerama-devel
+        glm-devel
+  script:
+    - export CCACHE_DIR="`pwd`/ccache" && mkdir -pv "$CCACHE_DIR"
+    - ccache -z -M "${CCACHE_SIZE}"
+    - CI/before_script.linux.sh -C -G Ninja --build-bullet --build-osg --build-mygui --build-recastnavigation --system-glm
+    - cd build
+    - cmake --build . -- -j $(nproc)
+    - find . | grep '\.o$' | xargs rm -f
+    - cmake --install .
+    - ccache -svv
   variables:
-    CI_OPENMW_USE_STATIC_DEPS: 1
     CC: gcc
     CXX: g++
-    CXXFLAGS: -O0
+    CCACHE_SIZE: 3G
+    CMAKE_POLICY_VERSION_MINIMUM: 3.5
+    OPENMW_CXX_FLAGS: "-Werror -Wno-error=sfinae-incomplete -Wno-error=uninitialized -Wno-error=maybe-uninitialized"
   timeout: 3h
+  artifacts:
+    paths:
+      - "**/*.ninja_log"
+      - "**/CMakeCache.txt"
 
 Ubuntu_Clang:
   extends: .Ubuntu
@@ -562,7 +593,6 @@ Ubuntu_Clang:
     expire_in: 12h
   timeout: 3h
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_ID != "7107382"
 
 Ubuntu_Clang_Tidy_components:
@@ -647,6 +677,7 @@ Ubuntu_Clang_integration_tests:
     key: Ubuntu_Clang_integration_tests.ubuntu_24.04.v5.$CI_COMMIT_REF_PROTECTED
   variables:
     OPENMW_DEPS: openmw-integration-tests
+    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 3
 
 Ubuntu_GCC_integration_tests_asan:
   extends: .Ubuntu_integration_tests_base
@@ -656,6 +687,7 @@ Ubuntu_GCC_integration_tests_asan:
     key: Ubuntu_GCC_integration_tests_asan.ubuntu_24.04.v4.$CI_COMMIT_REF_PROTECTED
   variables:
     OPENMW_DEPS: openmw-integration-tests libasan
+    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 4
     ASAN_OPTIONS: halt_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:detect_leaks=0
 
 .MacOS:
@@ -837,7 +869,7 @@ macOS26_Xcode26_arm64:
   tags:
     - saas-windows-medium-amd64
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
   before_script:
   - Get-Volume
   # - docker system prune --all --volumes --force
@@ -850,6 +882,7 @@ macOS26_Xcode26_arm64:
   - choco install git --force --params "/GitAndUnixToolsOnPath" -y
   - choco install 7zip -y
   - choco install ccache -y
+  - choco upgrade cmake -y
   - choco install vswhere -y
   - choco install ninja -y
   - choco install python -y
@@ -956,7 +989,7 @@ macOS26_Xcode26_arm64:
     # Gitlab can't successfully execute following binaries due to unknown reason
     # executables: "components-tests.exe,openmw-tests.exe,openmw-cs-tests.exe,openmw_detournavigator_navmeshtilescache_benchmark.exe"
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
       # triggered by TriggerNinja - globbing expressions and job names live in its script
       when: manual
       allow_failure: true
@@ -977,7 +1010,7 @@ Windows_Ninja_RelWithDebInfo_GroupOne:
       - deps
       - MSVC2022_64_Ninja/deps/Qt
     - key:
-        prefix: ninja-2022-RelWithDebInfo-GroupOne.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: ninja-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
@@ -999,7 +1032,7 @@ Windows_Ninja_RelWithDebInfo_GroupTwo:
       - deps
       - MSVC2022_64_Ninja/deps/Qt
     - key:
-        prefix: ninja-2022-RelWithDebInfo-GroupTwo.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: ninja-2022-RelWithDebInfo-GroupTwo-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
@@ -1011,7 +1044,7 @@ TriggerNinja:
   stage: build
   image: curlimages/curl-base
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
   script:
     - apk add bash git jq
     - CI/trigger_ninja_if_necessary.sh
@@ -1022,7 +1055,7 @@ DetectStatus:
   stage: build
   image: curlimages/curl-base
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
       allow_failure: true
   needs:
     - job: "Windows_Ninja_RelWithDebInfo_GroupOne"
@@ -1039,13 +1072,27 @@ ReportStatus:
   stage: build
   image: curlimages/curl-base
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
       when: manual
   variables:
     GIT_STRATEGY: none
   script:
     - apk add bash git jq
     - exit $DESIRED_EXIT_CODE
+
+CopyForkPipelineStatus:
+  tags:
+    - saas-linux-small-amd64
+  stage: build
+  image: curlimages/curl-base
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+    - if: $CI_PIPELINE_SOURCE == "push"
+      when: never
+  script:
+    - apk add bash jq
+    - CI/copy_fork_pipeline_status.sh
 
 .Windows_Compress_And_Upload_Symbols_Ninja_RelWithDebInfo:
   extends:
@@ -1083,14 +1130,14 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
       - MSVC2022_64_Ninja/deps/Qt
       policy: push
     - key:
-        prefix: ninja-2022-RelWithDebInfo-GroupOne.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: ninja-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
       - ccache
       policy: push
     - key:
-        prefix: ninja-2022-RelWithDebInfo-GroupTwo.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: ninja-2022-RelWithDebInfo-GroupTwo-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
@@ -1102,7 +1149,7 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
   tags:
     - saas-windows-medium-amd64
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
   before_script:
   - Get-Volume
   # - docker system prune --all --volumes --force
@@ -1115,6 +1162,7 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
   - choco install git --force --params "/GitAndUnixToolsOnPath" -y
   - choco install 7zip -y
   - choco install ccache -y
+  - choco upgrade cmake -y
   - choco install vswhere -y
   - choco install python -y
   - choco install awscli -y --version=2.22.35
@@ -1221,7 +1269,7 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
     # Gitlab can't successfully execute following binaries due to unknown reason
     # executables: "components-tests.exe,openmw-tests.exe,openmw-cs-tests.exe,openmw_detournavigator_navmeshtilescache_benchmark.exe"
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
 
 Windows_MSBuild_RelWithDebInfo_GroupOne:
   extends:
@@ -1239,7 +1287,7 @@ Windows_MSBuild_RelWithDebInfo_GroupOne:
       - deps
       - MSVC2022_64/deps/Qt
     - key:
-        prefix: msbuild-2022-RelWithDebInfo-GroupOne.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: msbuild-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
@@ -1261,7 +1309,7 @@ Windows_MSBuild_RelWithDebInfo_GroupTwo:
       - deps
       - MSVC2022_64/deps/Qt
     - key:
-        prefix: msbuild-2022-RelWithDebInfo-GroupTwo.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: msbuild-2022-RelWithDebInfo-GroupTwo-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
@@ -1276,7 +1324,7 @@ Windows_Compress_And_Upload_Symbols_MSBuild_RelWithDebInfo:
     - job: "Windows_MSBuild_RelWithDebInfo_GroupTwo"
       artifacts: true
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
 
 Windows_Merge_Artifacts_MSBuild_RelWithDebInfo:
   extends:
@@ -1287,7 +1335,7 @@ Windows_Merge_Artifacts_MSBuild_RelWithDebInfo:
     - job: "Windows_MSBuild_RelWithDebInfo_GroupTwo"
       artifacts: true
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
 
 Windows_MSBuild_CacheInit_RelWithDebInfo:
   # build components only, so this can be shared with both groups
@@ -1307,61 +1355,17 @@ Windows_MSBuild_CacheInit_RelWithDebInfo:
       - MSVC2022_64/deps/Qt
       policy: push
     - key:
-        prefix: msbuild-2022-RelWithDebInfo-GroupOne.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: msbuild-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
       - ccache
       policy: push
     - key:
-        prefix: msbuild-2022-RelWithDebInfo-GroupTwo.v2-$CI_COMMIT_REF_PROTECTED
+        prefix: msbuild-2022-RelWithDebInfo-GroupTwo-v4-$CI_COMMIT_REF_PROTECTED
         files:
           - CI/deps_versions.msvc.sh
       paths:
       - ccache
       policy: push
   when: manual
-
-.Ubuntu_AndroidNDK_arm64-v8a:
-  tags:
-    - saas-linux-medium-amd64
-  image: psi29a/android-ndk:focal-ndk22
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
-  variables:
-    CCACHE_SIZE: 3G
-  cache:
-    key: Ubuntu__Focal_AndroidNDK_r22b_arm64-v8a.v3
-    paths:
-      - apt-cache/
-      - ccache/
-      - build/extern/fetched/
-  before_script:
-    - CI/install_debian_deps.sh android
-  stage: build
-  script:
-    - df -h
-    - export CCACHE_BASEDIR="`pwd`"
-    - export CCACHE_DIR="`pwd`/ccache" && mkdir -pv "$CCACHE_DIR"
-    - ccache -z -M "${CCACHE_SIZE}"
-    - CI/before_install.android.sh
-    - CI/before_script.android.sh
-    - cd build
-    - cmake --build . -- -j $(nproc)
-    # - cmake --install .  # no one uses builds anyway, disable until 'no space left' is resolved
-    - ccache -svv
-    - df -h
-    - ls | grep -v -e '^extern$' -e '^install$' | xargs -I '{}' rm -rf './{}'
-    - cd ..
-    - df -h
-    - du -sh build/
-    # - du -sh build/install/ # no install dir because it's commented out above
-    - du -sh apt-cache/
-    - du -sh ccache/
-    - du -sh build/extern/fetched/
-  artifacts:
-    paths:
-      - build/install/
-      - "**/CMakeCache.txt"
-  # When CCache doesn't exist (e.g. first build on a fork), build takes more than 1h, which is the default for forks.
-  timeout: 1h30m

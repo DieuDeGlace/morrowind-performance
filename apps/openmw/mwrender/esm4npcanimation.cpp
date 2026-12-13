@@ -1,5 +1,7 @@
 #include "esm4npcanimation.hpp"
 
+#include <algorithm>
+
 #include <components/esm4/loadarma.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadclot.hpp>
@@ -9,9 +11,14 @@
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadrace.hpp>
 
+#include <components/fg/face.hpp>
+#include <components/fg/shape.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/sceneutil/visitor.hpp>
+
+#include <osg/MatrixTransform>
 
 #include "../mwbase/environment.hpp"
 #include "../mwclass/esm4npc.hpp"
@@ -32,8 +39,8 @@ namespace MWRender
         };
         const auto addParts = [&](const std::vector<ESM4::Race::BodyPart>& parts) {
             for (const ESM4::Race::BodyPart& part : parts)
-                if (!part.mesh.empty())
-                    modelPaths.insert(getMeshPath(part.mesh));
+                if (!part.mMesh.empty())
+                    modelPaths.insert(getMeshPath(part.mMesh));
         };
 
         for (const ESM4::Npc& npc : store.get<ESM4::Npc>())
@@ -55,6 +62,54 @@ namespace MWRender
             addModel(headPart.mModel);
 
         return modelPaths;
+    }
+
+    static Fg::FaceBlueprint makeFaceBlueprint(const ESM4::Npc& traits, const ESM4::Race& race, bool isFemale)
+    {
+        Fg::FaceBlueprint blueprint;
+        const bool femaleFace = isFemale && !race.mSymShapeModeCoeffFemale.empty();
+        blueprint.mSymShape
+            = Fg::addCoefficients(femaleFace ? race.mSymShapeModeCoeffFemale : race.mSymShapeModeCoefficients,
+                traits.mSymShapeModeCoefficients);
+        blueprint.mAsymShape
+            = Fg::addCoefficients(femaleFace ? race.mAsymShapeModeCoeffFemale : race.mAsymShapeModeCoefficients,
+                traits.mAsymShapeModeCoefficients);
+
+        const auto addPart = [&](VFS::Path::NormalizedView model) {
+            if (!model.empty())
+                blueprint.mParts.push_back({ Misc::ResourceHelpers::correctMeshPath(model) });
+        };
+
+        // Oblivion genders share head parts, but later games have female-specific
+        const bool femaleHead = isFemale && !race.mHeadPartsFemale.empty();
+        for (const ESM4::Race::BodyPart& bodyPart : (femaleHead ? race.mHeadPartsFemale : race.mHeadParts))
+            addPart(VFS::Path::Normalized(bodyPart.mMesh));
+        if (!traits.mHair.isZeroOrUnset())
+        {
+            const MWWorld::ESMStore* store = MWBase::Environment::get().getESMStore();
+            if (const ESM4::Hair* hair = store->get<ESM4::Hair>().search(traits.mHair))
+                addPart(hair->mModel.getNormalized());
+            else
+                Log(Debug::Error) << "Hair not found: " << ESM::RefId(traits.mHair);
+        }
+        return blueprint;
+    }
+
+    static osg::Group* makeUnrotatedHead(
+        osg::Group& objectRoot, const SceneUtil::NodeMap& nodeMap, std::string_view headNode)
+    {
+        const auto head = nodeMap.find(headNode);
+        if (head == nodeMap.end())
+            return nullptr;
+
+        const osg::NodePathList paths = head->second->getParentalNodePaths(&objectRoot);
+        if (paths.empty())
+            return nullptr;
+
+        const osg::Quat rest = osg::computeLocalToWorld(paths[0]).getRotate();
+        osg::ref_ptr<osg::MatrixTransform> resHead = new osg::MatrixTransform(osg::Matrix::rotate(rest.inverse()));
+        head->second->addChild(resHead);
+        return resHead.get();
     }
 
     ESM4NpcAnimation::ESM4NpcAnimation(
@@ -120,21 +175,20 @@ namespace MWRender
             // FO3 and FNV's 4th body part is the upper body texture
             if (i == 3 && (traits.mGameFormat == ESM::GameFormat::FO3 || traits.mGameFormat == ESM::GameFormat::FNV))
                 continue;
-            insertPart(bodyParts[i].mesh);
+            insertPart(bodyParts[i].mMesh);
         }
 
-        // Oblivion genders share head parts, but later games have female-specific
-        const bool femaleHead = isFemale && !race->mHeadPartsFemale.empty();
-        for (const ESM4::Race::BodyPart& bodyPart : (femaleHead ? race->mHeadPartsFemale : race->mHeadParts))
-            insertPart(bodyPart.mesh);
-        if (!traits.mHair.isZeroOrUnset())
+        const Fg::Face face = Fg::buildFace(makeFaceBlueprint(traits, *race, isFemale), *mResourceSystem);
+        if (mHeadSpace == nullptr)
         {
-            const MWWorld::ESMStore* store = MWBase::Environment::get().getESMStore();
-            if (const ESM4::Hair* hair = store->get<ESM4::Hair>().search(traits.mHair))
-                insertPart(hair->mModel.getOriginal());
-            else
-                Log(Debug::Error) << "Hair not found: " << ESM::RefId(traits.mHair);
+            constexpr std::string_view headNode = "Bip01 Head"; // TES4,FO3,FNV
+            mHeadSpace = makeUnrotatedHead(*mObjectRoot, getNodeMap(), headNode);
+            if (mHeadSpace == nullptr)
+                Log(Debug::Warning) << "ESM4 NPC " << mPtr.getCellRef().getRefId() << " couldn't find a head bone";
         }
+        osg::Group* headSpace = mHeadSpace != nullptr ? mHeadSpace.get() : mObjectRoot.get();
+        for (const Fg::Face::Part& part : face.mParts)
+            (part.mSkinned ? mObjectRoot.get() : headSpace)->addChild(part.mNode);
 
         for (const ESM4::Armor* armor : MWClass::ESM4Npc::getEquippedArmor(mPtr))
             insertPart(chooseTes4EquipmentModel(armor, isFemale));
@@ -171,8 +225,12 @@ namespace MWRender
         std::vector<const ESM4::ArmorAddon*> armorAddons;
 
         auto findArmorAddons = [&](const ESM4::Armor* armor) {
-            for (ESM::FormId armaId : armor->mAddOns)
+            std::vector<std::pair<const ESM4::Armor::AddonRef*, const ESM4::ArmorAddon*>> compatibleAddons;
+
+            // Reduce to the subset of compatible addons
+            for (const ESM4::Armor::AddonRef& ref : armor->mAddonRefs)
             {
+                const ESM::FormId armaId = ref.mId;
                 if (armaId.isZeroOrUnset())
                     continue;
                 const ESM4::ArmorAddon* arma = store->get<ESM4::ArmorAddon>().search(armaId);
@@ -186,8 +244,32 @@ namespace MWRender
                     if (r == traits.mRace)
                         compatibleRace = true;
                 if (compatibleRace)
-                    armorAddons.push_back(arma);
+                    compatibleAddons.emplace_back(&ref, arma);
             }
+
+            // FIXME: If the armor has an object mod, use its addon index instead of the
+            // base index. There are armors that have a base of 0 and no group 0, so they
+            // won't be shown until we get the index from a future OMOD record loader.
+            const std::uint16_t targetIndex = armor->mBaseAddonIndex;
+            std::uint16_t activeGroup = 0;
+            if (targetIndex > 0)
+            {
+                for (const auto& [ref, arma] : compatibleAddons)
+                {
+                    if (ref->mIndex == targetIndex)
+                    {
+                        activeGroup = targetIndex;
+                        break;
+                    }
+                    if (ref->mIndex < targetIndex && ref->mIndex > activeGroup)
+                        activeGroup = ref->mIndex;
+                }
+            }
+
+            // Find addons for group 0 and the active group, if any
+            for (const auto& [ref, arma] : compatibleAddons)
+                if (ref->mIndex == 0 || ref->mIndex == activeGroup)
+                    armorAddons.push_back(arma);
         };
 
         for (const ESM4::Armor* armor : MWClass::ESM4Npc::getEquippedArmor(mPtr))

@@ -18,6 +18,7 @@ file(GLOB UNITTEST_SRC_FILES
     lua/testserialization.cpp
     lua/teststorage.cpp
     lua/testuicontent.cpp
+    lua/testuiresources.cpp
     lua/testutilpackage.cpp
     lua/testyaml.cpp
 
@@ -25,6 +26,7 @@ file(GLOB UNITTEST_SRC_FILES
     misc/progressreporter.cpp
     misc/testconvertglm.cpp
     misc/testendianness.cpp
+    misc/testglmio.cpp
     misc/testglmexperimental.cpp
     misc/testmathutil.cpp
     misc/testresourcehelpers.cpp
@@ -74,6 +76,13 @@ file(GLOB UNITTEST_SRC_FILES
 
     esm4/includes.cpp
 
+    fg/testfgctl.cpp
+    fg/testfgegm.cpp
+    fg/testfgegt.cpp
+    fg/testfgshape.cpp
+    fg/testfgtri.cpp
+    fg/writer.hpp
+
     fx/lexer.cpp
     fx/technique.cpp
 
@@ -89,10 +98,12 @@ file(GLOB UNITTEST_SRC_FILES
 
     esmterrain/testgridsampling.cpp
 
+    resource/testfgfilemanager.cpp
     resource/testmultiobjectcache.cpp
     resource/testobjectcache.cpp
     resource/testresourcesystem.cpp
 
+    vfs/testfilesystemarchive.cpp
     vfs/testpathutil.cpp
 
     sceneutil/occlusionculling.cpp
@@ -126,11 +137,6 @@ endif()
 
 if (WIN32)
     target_sources(components-tests PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
-endif()
-
-# Fix for not visible pthreads functions for linker with glibc 2.15
-if (UNIX AND NOT APPLE)
-    target_link_libraries(components-tests ${CMAKE_THREAD_LIBS_INIT})
 endif()
 
 if (BUILD_WITH_CODE_COVERAGE)
