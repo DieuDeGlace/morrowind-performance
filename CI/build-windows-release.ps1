@@ -112,11 +112,6 @@ try {
     Copy-Item "$qtRoot/plugins/styles/qwindowsvistastyle.dll" "$buildDir/styles/" -Force
     Copy-Item "$qtRoot/plugins/imageformats/qsvg.dll" "$buildDir/imageformats/" -Force
     Copy-Item "$qtRoot/plugins/iconengines/qsvgicon.dll" "$buildDir/iconengines/" -Force
-    # Disable ragdolls during tests to avoid interaction with upstream tests
-    # that create minimal physics systems without full world initialization.
-    # Must be set before the test executable starts because Ragdoll::enabled()
-    # caches the result in a static variable on first call.
-    $env:OPENMW_RAGDOLLS = '0'
     foreach ($test in 'components-tests', 'openmw-tests', 'openmw-cs-tests') {
         & "$buildDir/$test.exe" "--gtest_output=xml:$buildDir/$test.xml"
         Assert-NativeExit $test

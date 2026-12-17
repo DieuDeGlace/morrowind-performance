@@ -680,10 +680,14 @@ namespace MWPhysics
         // is not simulated: it stays where it stands. A moving actor far from the player is simulated every other
         // frame that steps the simulation, twice as far each time, as distant actors need not collide every step.
         // Only frames that actually step the simulation advance the counter; non-stepping frames move nothing.
-        const osg::Vec3f playerPosition = world->getPlayerConstPtr().getRefData().getPosition().asVec3();
         if (willSimulate)
             ++mSimulationFrame;
         const bool processingLevels = Settings::physics().mActorProcessingLevels;
+        // Resolve the player lazily: a minimal world (e.g. in tests) may not have one, and upstream only
+        // touches it for active mobile actors. Resolve once per call to avoid repeated lookups.
+        MWWorld::ConstPtr player;
+        osg::Vec3f playerPosition;
+        bool playerResolved = false;
         for (const auto& [ref, physicActor] : mActors)
         {
             if (!physicActor->isActive())
@@ -693,8 +697,15 @@ namespace MWPhysics
             if (!ptr.getClass().isMobile(ptr))
                 continue;
 
+            if (!playerResolved)
+            {
+                player = world->getPlayerConstPtr();
+                playerPosition = player.getRefData().getPosition().asVec3();
+                playerResolved = true;
+            }
+
             unsigned int rate = 1; // number of simulation frames this step covers
-            if (processingLevels && ptr != world->getPlayerConstPtr() && physicActor->getOnGround()
+            if (processingLevels && ptr != player && physicActor->getOnGround()
                 && physicActor->getInertialForce() == osg::Vec3f())
             {
                 if (physicActor->peekVelocity() == osg::Vec3f())
@@ -731,7 +742,7 @@ namespace MWPhysics
             // Slow fall reduces fall speed by a factor of (effect magnitude / 200)
             const float slowFall
                 = 1.f - std::clamp(effects.getOrDefault(ESM::MagicEffect::SlowFall).getMagnitude() * 0.005f, 0.f, 1.f);
-            const bool isPlayer = ptr == world->getPlayerConstPtr();
+            const bool isPlayer = ptr == player;
             const bool godmode = isPlayer && world->getGodModeState();
             const bool inert = stats.isDead()
                 || (!godmode && stats.getMagicEffects().getOrDefault(ESM::MagicEffect::Paralyze).getModifier() > 0);
